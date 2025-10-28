@@ -1,0 +1,22 @@
+/* Custom styles */
+body {
+    font-family: Arial, sans-serif;
+}
+
+.invoice-header {
+    text-align: center;
+    margin-bottom: 20px;
+}
+
+.invoice-table {
+    margin-top: 20px;
+}
+
+@media print {
+    .navbar, .btn, .form-control {
+        display: none;
+    }
+    .container {
+        max-width: none;
+    }
+}
