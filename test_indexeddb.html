@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>IndexedDB Test - Sales Invoice Generator</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <script src="assets/js/script.js"></script>
+</head>
+<body class="bg-gray-100">
+    <div class="max-w-4xl mx-auto p-6">
+        <h1 class="text-3xl font-bold mb-6">IndexedDB Test - Sales Invoice Generator</h1>
+
+        <div class="bg-white rounded-lg shadow p-6 mb-6">
+            <h2 class="text-xl font-semibold mb-4">Database Status</h2>
+            <div id="dbStatus" class="text-gray-600">Initializing...</div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div class="bg-white rounded-lg shadow p-6">
+                <h3 class="text-lg font-semibold mb-4">Products</h3>
+                <div id="productsList" class="space-y-2"></div>
+            </div>
+
+            <div class="bg-white rounded-lg shadow p-6">
+                <h3 class="text-lg font-semibold mb-4">Customers</h3>
+                <div id="customersList" class="space-y-2"></div>
+            </div>
+        </div>
+
+        <div class="bg-white rounded-lg shadow p-6 mt-6">
+            <h3 class="text-lg font-semibold mb-4">Test Invoice Creation</h3>
+            <button id="createTestInvoice" class="bg-blue-500 text-white px-4 py-2 rounded hover:bg-blue-600">
+                Create Test Invoice
+            </button>
+            <div id="invoiceResult" class="mt-4 text-sm text-gray-600"></div>
+        </div>
+    </div>
+
+    <script>
+        // Test script for IndexedDB functionality
+        document.addEventListener('DOMContentLoaded', async () => {
+            const app = new InvoiceApp();
+
+            try {
+                await app.init();
+                document.getElementById('dbStatus').textContent = 'Database initialized successfully!';
+
+                // Display products
+                const products = await app.db.getProducts();
+                const productsList = document.getElementById('productsList');
+                productsList.innerHTML = products.map(p =>
+                    `<div class="flex justify-between"><span>${p.name}</span><span>₹${p.price}</span></div>`
+                ).join('');
+
+                // Display customers
+                const customers = await app.db.getCustomers();
+                const customersList = document.getElementById('customersList');
+                customersList.innerHTML = customers.map(c =>
+                    `<div class="flex justify-between"><span>${c.name}</span><span>${c.email}</span></div>`
+                ).join('');
+
+                // Test invoice creation
+                document.getElementById('createTestInvoice').addEventListener('click', async () => {
+                    try {
+                        const testInvoice = {
+                            customer_id: 1,
+                            customer_name: 'John Doe',
+                            customer_gst: 'GST001',
+                            items: [
+                                { product_id: 1, product_name: 'Pen', quantity: 2, unit_price: 10, total: 20 }
+                            ],
+                            subtotal: 20,
+                            tax_rate: 18,
+                            discount: 0,
+                            total: 23.6
+                        };
+
+                        const result = await app.saveInvoice(testInvoice);
+                        document.getElementById('invoiceResult').textContent =
+                            `Invoice ${result.invoice_number} created successfully!`;
+                    } catch (error) {
+                        document.getElementById('invoiceResult').textContent =
+                            `Error creating invoice: ${error.message}`;
+                    }
+                });
+
+            } catch (error) {
+                document.getElementById('dbStatus').textContent = `Error: ${error.message}`;
+                console.error('Test failed:', error);
+            }
+        });
+    </script>
+</body>
+</html>

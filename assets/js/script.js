@@ -1,13 +1,221 @@
-// Advanced JavaScript for Sales Invoice Generator
-// Features: Async/await, error handling, loading states, debounced calculations
+// Advanced JavaScript for Sales Invoice Generator with IndexedDB
+// Features: Async/await, error handling, loading states, debounced calculations, client-side database
+
+// Explicit database connection function
+async function connectDatabase() {
+    const dbManager = new DatabaseManager();
+    await dbManager.init();
+    return dbManager;
+}
+
+class DatabaseManager {
+    dbName = 'Sales_Invoice';
+    version = 1;
+    db = null;
+
+    async init() {
+        return new Promise((resolve, reject) => {
+            const request = indexedDB.open(this.dbName, this.version);
+
+            request.onerror = () => reject(request.error);
+            request.onsuccess = () => {
+                this.db = request.result;
+                resolve();
+            };
+
+            request.onupgradeneeded = (event) => {
+                const db = event.target.result;
+
+                // Create object stores
+                if (!db.objectStoreNames.contains('products')) {
+                    const productsStore = db.createObjectStore('products', { keyPath: 'id', autoIncrement: true });
+                    productsStore.createIndex('name', 'name', { unique: false });
+                }
+
+                if (!db.objectStoreNames.contains('customers')) {
+                    const customersStore = db.createObjectStore('customers', { keyPath: 'id', autoIncrement: true });
+                    customersStore.createIndex('name', 'name', { unique: false });
+                    customersStore.createIndex('gst_number', 'gst_number', { unique: false });
+                }
+
+                if (!db.objectStoreNames.contains('invoices')) {
+                    const invoicesStore = db.createObjectStore('invoices', { keyPath: 'id', autoIncrement: true });
+                    invoicesStore.createIndex('invoice_number', 'invoice_number', { unique: true });
+                    invoicesStore.createIndex('customer_id', 'customer_id', { unique: false });
+                    invoicesStore.createIndex('created_at', 'created_at', { unique: false });
+                }
+
+                if (!db.objectStoreNames.contains('company_info')) {
+                    db.createObjectStore('company_info', { keyPath: 'id' });
+                }
+
+                // Initialize with sample data
+                this.initializeSampleData(event.target.transaction);
+            };
+        });
+    }
+
+    async initializeSampleData(transaction) {
+        // Add sample products
+        const products = [
+            { name: 'Pen', price: 10 },
+            { name: 'Notebook', price: 40 },
+            { name: 'Pencil', price: 5 },
+            { name: 'Eraser', price: 3 },
+            { name: 'Ruler', price: 15 }
+        ];
+
+        const productStore = transaction.objectStore('products');
+        for (const product of products) {
+            productStore.add(product);
+        }
+
+        // Add sample customers
+        const customers = [
+            { name: 'John Doe', email: 'john@example.com', address: '123 Main St', phone: '1234567890', gst_number: 'GST001' },
+            { name: 'Jane Smith', email: 'jane@example.com', address: '456 Oak Ave', phone: '0987654321', gst_number: 'GST002' }
+        ];
+
+        const customerStore = transaction.objectStore('customers');
+        for (const customer of customers) {
+            customerStore.add(customer);
+        }
+
+        // Add default company info
+        const companyStore = transaction.objectStore('company_info');
+        companyStore.add({
+            id: 1,
+            name: 'Your Company Name',
+            address: 'Company Address',
+            phone: 'Company Phone',
+            email: 'company@example.com',
+            gst_number: 'COMPANYGST123',
+            bank_name: 'Bank Name',
+            account_number: '1234567890',
+            ifsc_code: 'IFSC1234'
+        });
+    }
+
+    // Generic CRUD operations
+    async getAll(storeName) {
+        return new Promise((resolve, reject) => {
+            const transaction = this.db.transaction([storeName], 'readonly');
+            const store = transaction.objectStore(storeName);
+            const request = store.getAll();
+
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+        });
+    }
+
+    async getById(storeName, id) {
+        return new Promise((resolve, reject) => {
+            const transaction = this.db.transaction([storeName], 'readonly');
+            const store = transaction.objectStore(storeName);
+            const request = store.get(id);
+
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+        });
+    }
+
+    async add(storeName, data) {
+        return new Promise((resolve, reject) => {
+            const transaction = this.db.transaction([storeName], 'readwrite');
+            const store = transaction.objectStore(storeName);
+            const request = store.add(data);
+
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+        });
+    }
+
+    async update(storeName, data) {
+        return new Promise((resolve, reject) => {
+            const transaction = this.db.transaction([storeName], 'readwrite');
+            const store = transaction.objectStore(storeName);
+            const request = store.put(data);
+
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+        });
+    }
+
+    async delete(storeName, id) {
+        return new Promise((resolve, reject) => {
+            const transaction = this.db.transaction([storeName], 'readwrite');
+            const store = transaction.objectStore(storeName);
+            const request = store.delete(id);
+
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+        });
+    }
+
+    // Specific methods for our app
+    async getProducts() {
+        return this.getAll('products');
+    }
+
+    async getCustomers() {
+        return this.getAll('customers');
+    }
+
+    async getCustomerById(id) {
+        return this.getById('customers', id);
+    }
+
+    async addCustomer(customer) {
+        return this.add('customers', customer);
+    }
+
+    async addInvoice(invoice) {
+        // Generate invoice number
+        const invoices = await this.getAll('invoices');
+        const invoiceNumber = `INV-${String(invoices.length + 1).padStart(4, '0')}`;
+
+        invoice.invoice_number = invoiceNumber;
+        invoice.created_at = new Date().toISOString();
+
+        return this.add('invoices', invoice);
+    }
+
+    async getInvoices() {
+        return this.getAll('invoices');
+    }
+
+    async getInvoiceById(id) {
+        return this.getById('invoices', id);
+    }
+
+    async getCompanyInfo() {
+        const info = await this.getById('company_info', 1);
+        return info || {};
+    }
+
+    async updateCompanyInfo(info) {
+        info.id = 1;
+        return this.update('company_info', info);
+    }
+}
 
 class InvoiceApp {
+    constructor() {
+        this.db = new DatabaseManager();
+    }
+
     async init() {
         try {
+            await this.db.init();
             await this.loadProducts();
             this.setupEventListeners();
             this.updateTotals();
             this.initTabs();
+
+            // Load manager data if on manager page
+            if (document.getElementById('managerTabContent')) {
+                await this.loadManagerData();
+            }
         } catch (error) {
             console.error('Initialization error:', error);
             this.showNotification('Failed to initialize application', 'error');
@@ -17,9 +225,7 @@ class InvoiceApp {
     // Async data loading with error handling
     async loadProducts() {
         try {
-            const response = await fetch('fetch_products.php');
-            if (!response.ok) throw new Error('Failed to fetch products');
-            const products = await response.json();
+            const products = await this.db.getProducts();
             this.populateProductSelects(products);
         } catch (error) {
             console.error('Error loading products:', error);
@@ -32,9 +238,7 @@ class InvoiceApp {
 
         try {
             this.showLoading('customerDetails');
-            const response = await fetch(`fetch_customer.php?id=${customerId}`);
-            if (!response.ok) throw new Error('Failed to fetch customer details');
-            const customer = await response.json();
+            const customer = await this.db.getCustomerById(Number.parseInt(customerId));
 
             this.updateCustomerFields(customer);
         } catch (error) {
@@ -47,44 +251,174 @@ class InvoiceApp {
 
     async loadCustomers() {
         try {
-            const response = await fetch('fetch_customers.php');
-            if (!response.ok) throw new Error('Failed to fetch customers');
-            return await response.json();
+            return await this.db.getCustomers();
         } catch (error) {
             console.error('Error loading customers:', error);
             throw error;
         }
     }
 
-    async saveCustomer(customerData) {
+    async loadManagerData() {
         try {
-            this.showLoading('saveCustomer');
-            const formData = new FormData();
-            for (const key of Object.keys(customerData)) {
-                formData.append(key, customerData[key]);
-            }
+            const [products, customers, companyInfo] = await Promise.all([
+                this.db.getProducts(),
+                this.db.getCustomers(),
+                this.db.getCompanyInfo()
+            ]);
 
-            const response = await fetch('save_customer.php', {
-                method: 'POST',
-                headers: {
-                    'X-Requested-With': 'XMLHttpRequest'
-                },
-                body: formData
-            });
-
-            if (!response.ok) throw new Error('Network error');
-            const result = await response.json();
-
-            if (!result.success) {
-                throw new Error(result.error || 'Failed to save customer');
-            }
-
-            return result;
+            this.populateProductsTable(products);
+            this.populateCustomersTable(customers);
+            this.populateCompanyForm(companyInfo);
         } catch (error) {
-            console.error('Error saving customer:', error);
-            throw error;
+            console.error('Error loading manager data:', error);
+            this.showNotification('Failed to load data', 'error');
+        }
+    }
+
+    populateProductsTable(products) {
+        const tbody = document.getElementById('productsTableBody');
+        if (!tbody) return;
+
+        tbody.innerHTML = '';
+        for (const product of products) {
+            const row = document.createElement('tr');
+            row.innerHTML = `
+                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${product.id}</td>
+                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${product.name}</td>
+                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">₹${Number.parseFloat(product.price).toFixed(2)}</td>
+                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${product.stock || 0}</td>
+                <td class="px-6 py-4 whitespace-nowrap text-sm font-medium">
+                    <button class="text-indigo-600 hover:text-indigo-900 mr-2 edit-product" data-id="${product.id}">Edit</button>
+                    <button class="text-red-600 hover:text-red-900 delete-product" data-id="${product.id}">Delete</button>
+                </td>
+            `;
+            tbody.appendChild(row);
+        }
+    }
+
+    populateCustomersTable(customers) {
+        const tbody = document.getElementById('customersTableBody');
+        if (!tbody) return;
+
+        tbody.innerHTML = '';
+        for (const customer of customers) {
+            const row = document.createElement('tr');
+            row.innerHTML = `
+                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${customer.id}</td>
+                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${customer.name}</td>
+                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${customer.email || ''}</td>
+                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${customer.phone || ''}</td>
+                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${customer.gst_number || ''}</td>
+                <td class="px-6 py-4 whitespace-nowrap text-sm font-medium">
+                    <button class="text-indigo-600 hover:text-indigo-900 mr-2 edit-customer" data-id="${customer.id}">Edit</button>
+                    <button class="text-red-600 hover:text-red-900 delete-customer" data-id="${customer.id}">Delete</button>
+                </td>
+            `;
+            tbody.appendChild(row);
+        }
+    }
+
+    populateCompanyForm(companyInfo) {
+        if (!companyInfo) return;
+
+        const fields = ['name', 'address', 'phone', 'email', 'gst_number', 'bank_name', 'account_number', 'ifsc_code'];
+        for (const field of fields) {
+            const element = document.getElementById(`company${field.charAt(0).toUpperCase() + field.slice(1)}`);
+            if (element) {
+                element.value = companyInfo[field] || '';
+            }
+        }
+    }
+
+    async handleCompanyFormSubmit(event) {
+        event.preventDefault();
+
+        const formData = new FormData(event.target);
+        const companyData = {
+            name: formData.get('name'),
+            address: formData.get('address'),
+            phone: formData.get('phone'),
+            email: formData.get('email'),
+            gst_number: formData.get('gst_number'),
+            bank_name: formData.get('bank_name'),
+            account_number: formData.get('account_number'),
+            ifsc_code: formData.get('ifsc_code')
+        };
+
+        try {
+            this.showLoading('saveCompany');
+            await this.db.updateCompanyInfo(companyData);
+            this.showNotification('Company information saved successfully!', 'success');
+        } catch (error) {
+            console.error('Error saving company info:', error);
+            this.showNotification('Failed to save company information', 'error');
         } finally {
-            this.hideLoading('saveCustomer');
+            this.hideLoading('saveCompany');
+        }
+    }
+
+    async handleInvoiceSubmit(event) {
+        event.preventDefault();
+
+        try {
+            const formData = new FormData(event.target);
+            const invoiceData = {
+                customer_id: Number.parseInt(formData.get('customer_id')),
+                customer_name: formData.get('customer_name'),
+                customer_gst: formData.get('customer_gst'),
+                items: [],
+                subtotal: 0,
+                tax_rate: Number.parseFloat(formData.get('taxRate') || 0),
+                discount: Number.parseFloat(formData.get('discount') || 0),
+                total: 0
+            };
+
+            // Collect invoice items
+            const rows = document.querySelectorAll('.product-row');
+            for (const row of rows) {
+                const productId = row.querySelector('.product-select')?.value;
+                const quantity = Number.parseFloat(row.querySelector('.quantity')?.value || 0);
+                const price = Number.parseFloat(row.querySelector('.unit-price')?.value || 0);
+
+                if (productId && quantity > 0) {
+                    const products = await this.db.getProducts();
+                    const product = products.find(p => p.id == productId);
+
+                    invoiceData.items.push({
+                        product_id: Number.parseInt(productId),
+                        product_name: product?.name || '',
+                        quantity: quantity,
+                        unit_price: price,
+                        total: quantity * price
+                    });
+
+                    invoiceData.subtotal += quantity * price;
+                }
+            }
+
+            // Calculate totals
+            const taxAmount = invoiceData.subtotal * (invoiceData.tax_rate / 100);
+            invoiceData.total = invoiceData.subtotal + taxAmount - invoiceData.discount;
+
+            const result = await this.saveInvoice(invoiceData);
+
+            this.showNotification(`Invoice ${result.invoice_number} saved successfully!`, 'success');
+
+            // Reset form
+            event.target.reset();
+            this.updateTotals();
+
+            // Clear dynamic rows except first
+            const tbody = document.getElementById('invoiceBody');
+            if (tbody) {
+                while (tbody.children.length > 1) {
+                    tbody.lastChild.remove();
+                }
+            }
+
+        } catch (error) {
+            console.error('Error submitting invoice:', error);
+            this.showNotification('Failed to save invoice', 'error');
         }
     }
 
@@ -166,6 +500,22 @@ class InvoiceApp {
 
     // Event listeners setup
     setupEventListeners() {
+        // Invoice form submission
+        const invoiceForm = document.getElementById('invoiceForm');
+        if (invoiceForm) {
+            invoiceForm.addEventListener('submit', (e) => {
+                this.handleInvoiceSubmit(e);
+            });
+        }
+
+        // Company form submission
+        const companyForm = document.getElementById('companyForm');
+        if (companyForm) {
+            companyForm.addEventListener('submit', (e) => {
+                this.handleCompanyFormSubmit(e);
+            });
+        }
+
         // Customer select
         const customerSelect = document.getElementById('customerSelect');
         if (customerSelect) {
@@ -179,6 +529,86 @@ class InvoiceApp {
 
         // Invoice form events
         this.setupInvoiceFormEvents();
+
+        // Manager page specific events
+        this.setupManagerEvents();
+    }
+
+    setupManagerEvents() {
+        // Add product button
+        const addProductBtn = document.getElementById('addProductBtn');
+        if (addProductBtn) {
+            addProductBtn.addEventListener('click', () => {
+                this.showAddProductForm();
+            });
+        }
+
+        // Add customer button
+        const addCustomerBtn = document.getElementById('addCustomerBtn');
+        if (addCustomerBtn) {
+            addCustomerBtn.addEventListener('click', () => {
+                this.showAddCustomerForm();
+            });
+        }
+
+        // Dynamic event delegation for edit/delete buttons
+        document.addEventListener('click', (e) => {
+            if (e.target.classList.contains('edit-product')) {
+                this.editProduct(e.target.dataset.id);
+            } else if (e.target.classList.contains('delete-product')) {
+                this.deleteProduct(e.target.dataset.id);
+            } else if (e.target.classList.contains('edit-customer')) {
+                this.editCustomer(e.target.dataset.id);
+            } else if (e.target.classList.contains('delete-customer')) {
+                this.deleteCustomer(e.target.dataset.id);
+            }
+        });
+    }
+
+    showAddProductForm() {
+        // TODO: Implement add product modal/form
+        this.showNotification('Add product functionality coming soon!', 'info');
+    }
+
+    showAddCustomerForm() {
+        // TODO: Implement add customer modal/form
+        this.showNotification('Add customer functionality coming soon!', 'info');
+    }
+
+    async editProduct(productId) {
+        // TODO: Implement edit product
+        this.showNotification('Edit product functionality coming soon!', 'info');
+    }
+
+    async deleteProduct(productId) {
+        if (confirm('Are you sure you want to delete this product?')) {
+            try {
+                await this.db.delete('products', Number.parseInt(productId));
+                await this.loadManagerData();
+                this.showNotification('Product deleted successfully!', 'success');
+            } catch (error) {
+                console.error('Error deleting product:', error);
+                this.showNotification('Failed to delete product', 'error');
+            }
+        }
+    }
+
+    async editCustomer(customerId) {
+        // TODO: Implement edit customer
+        this.showNotification('Edit customer functionality coming soon!', 'info');
+    }
+
+    async deleteCustomer(customerId) {
+        if (confirm('Are you sure you want to delete this customer?')) {
+            try {
+                await this.db.delete('customers', Number.parseInt(customerId));
+                await this.loadManagerData();
+                this.showNotification('Customer deleted successfully!', 'success');
+            } catch (error) {
+                console.error('Error deleting customer:', error);
+                this.showNotification('Failed to delete customer', 'error');
+            }
+        }
     }
 
     setupNewCustomerForm() {
@@ -419,8 +849,11 @@ class InvoiceApp {
 }
 
 // Initialize the app when DOM is ready
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
+    // Connect to IndexedDB before initializing the app
+    globalThis.dbManager = await connectDatabase();
     const app = new InvoiceApp();
+    app.db = globalThis.dbManager;
     app.init();
 });
 
@@ -541,3 +974,6 @@ document.addEventListener('click', function(e) {
         updateTotals();
     }
 });
+
+
+// /Applications/XAMPP/xamppfiles/htdocs/SalesInvoiceGenerator
