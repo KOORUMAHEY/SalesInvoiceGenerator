@@ -1,216 +1,82 @@
-// Advanced JavaScript for Sales Invoice Generator with IndexedDB
-// Features: Async/await, error handling, loading states, debounced calculations, client-side database
 
-// Explicit database connection function
-async function connectDatabase() {
-    const dbManager = new DatabaseManager();
-    await dbManager.init();
-    return dbManager;
-}
+// REST API CRUD functions
+const API_BASE = 'http://localhost:4000/api';
 
-class DatabaseManager {
-    dbName = 'Sales_Invoice';
-    version = 1;
-    db = null;
-
-    async init() {
-        return new Promise((resolve, reject) => {
-            const request = indexedDB.open(this.dbName, this.version);
-
-            request.onerror = () => reject(request.error);
-            request.onsuccess = () => {
-                this.db = request.result;
-                resolve();
-            };
-
-            request.onupgradeneeded = (event) => {
-                const db = event.target.result;
-
-                // Create object stores
-                if (!db.objectStoreNames.contains('products')) {
-                    const productsStore = db.createObjectStore('products', { keyPath: 'id', autoIncrement: true });
-                    productsStore.createIndex('name', 'name', { unique: false });
-                }
-
-                if (!db.objectStoreNames.contains('customers')) {
-                    const customersStore = db.createObjectStore('customers', { keyPath: 'id', autoIncrement: true });
-                    customersStore.createIndex('name', 'name', { unique: false });
-                    customersStore.createIndex('gst_number', 'gst_number', { unique: false });
-                }
-
-                if (!db.objectStoreNames.contains('invoices')) {
-                    const invoicesStore = db.createObjectStore('invoices', { keyPath: 'id', autoIncrement: true });
-                    invoicesStore.createIndex('invoice_number', 'invoice_number', { unique: true });
-                    invoicesStore.createIndex('customer_id', 'customer_id', { unique: false });
-                    invoicesStore.createIndex('created_at', 'created_at', { unique: false });
-                }
-
-                if (!db.objectStoreNames.contains('company_info')) {
-                    db.createObjectStore('company_info', { keyPath: 'id' });
-                }
-
-                // Initialize with sample data
-                this.initializeSampleData(event.target.transaction);
-            };
-        });
-    }
-
-    async initializeSampleData(transaction) {
-        // Add sample products
-        const products = [
-            { name: 'Pen', price: 10 },
-            { name: 'Notebook', price: 40 },
-            { name: 'Pencil', price: 5 },
-            { name: 'Eraser', price: 3 },
-            { name: 'Ruler', price: 15 }
-        ];
-
-        const productStore = transaction.objectStore('products');
-        for (const product of products) {
-            productStore.add(product);
-        }
-
-        // Add sample customers
-        const customers = [
-            { name: 'John Doe', email: 'john@example.com', address: '123 Main St', phone: '1234567890', gst_number: 'GST001' },
-            { name: 'Jane Smith', email: 'jane@example.com', address: '456 Oak Ave', phone: '0987654321', gst_number: 'GST002' }
-        ];
-
-        const customerStore = transaction.objectStore('customers');
-        for (const customer of customers) {
-            customerStore.add(customer);
-        }
-
-        // Add default company info
-        const companyStore = transaction.objectStore('company_info');
-        companyStore.add({
-            id: 1,
-            name: 'Your Company Name',
-            address: 'Company Address',
-            phone: 'Company Phone',
-            email: 'company@example.com',
-            gst_number: 'COMPANYGST123',
-            bank_name: 'Bank Name',
-            account_number: '1234567890',
-            ifsc_code: 'IFSC1234'
-        });
-    }
-
-    // Generic CRUD operations
-    async getAll(storeName) {
-        return new Promise((resolve, reject) => {
-            const transaction = this.db.transaction([storeName], 'readonly');
-            const store = transaction.objectStore(storeName);
-            const request = store.getAll();
-
-            request.onsuccess = () => resolve(request.result);
-            request.onerror = () => reject(request.error);
-        });
-    }
-
-    async getById(storeName, id) {
-        return new Promise((resolve, reject) => {
-            const transaction = this.db.transaction([storeName], 'readonly');
-            const store = transaction.objectStore(storeName);
-            const request = store.get(id);
-
-            request.onsuccess = () => resolve(request.result);
-            request.onerror = () => reject(request.error);
-        });
-    }
-
-    async add(storeName, data) {
-        return new Promise((resolve, reject) => {
-            const transaction = this.db.transaction([storeName], 'readwrite');
-            const store = transaction.objectStore(storeName);
-            const request = store.add(data);
-
-            request.onsuccess = () => resolve(request.result);
-            request.onerror = () => reject(request.error);
-        });
-    }
-
-    async update(storeName, data) {
-        return new Promise((resolve, reject) => {
-            const transaction = this.db.transaction([storeName], 'readwrite');
-            const store = transaction.objectStore(storeName);
-            const request = store.put(data);
-
-            request.onsuccess = () => resolve(request.result);
-            request.onerror = () => reject(request.error);
-        });
-    }
-
-    async delete(storeName, id) {
-        return new Promise((resolve, reject) => {
-            const transaction = this.db.transaction([storeName], 'readwrite');
-            const store = transaction.objectStore(storeName);
-            const request = store.delete(id);
-
-            request.onsuccess = () => resolve(request.result);
-            request.onerror = () => reject(request.error);
-        });
-    }
-
-    // Specific methods for our app
+const api = {
     async getProducts() {
-        return this.getAll('products');
-    }
-
+        const res = await fetch(`${API_BASE}/products`);
+        return res.json();
+    },
+    async addProduct(product) {
+        const res = await fetch(`${API_BASE}/products`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(product)
+        });
+        return res.json();
+    },
+    async deleteProduct(productId) {
+        const res = await fetch(`${API_BASE}/products/${productId}`, {
+            method: 'DELETE'
+        });
+        return res.json();
+    },
     async getCustomers() {
-        return this.getAll('customers');
-    }
-
-    async getCustomerById(id) {
-        return this.getById('customers', id);
-    }
-
+        const res = await fetch(`${API_BASE}/customers`);
+        return res.json();
+    },
     async addCustomer(customer) {
-        return this.add('customers', customer);
-    }
-
-    async addInvoice(invoice) {
-        // Generate invoice number
-        const invoices = await this.getAll('invoices');
-        const invoiceNumber = `INV-${String(invoices.length + 1).padStart(4, '0')}`;
-
-        invoice.invoice_number = invoiceNumber;
-        invoice.created_at = new Date().toISOString();
-
-        return this.add('invoices', invoice);
-    }
-
+        const res = await fetch(`${API_BASE}/customers`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(customer)
+        });
+        return res.json();
+    },
+    async deleteCustomer(customerId) {
+        const res = await fetch(`${API_BASE}/customers/${customerId}`, {
+            method: 'DELETE'
+        });
+        return res.json();
+    },
     async getInvoices() {
-        return this.getAll('invoices');
-    }
-
-    async getInvoiceById(id) {
-        return this.getById('invoices', id);
-    }
-
+        const res = await fetch(`${API_BASE}/invoices`);
+        return res.json();
+    },
+    async addInvoice(invoice) {
+        const res = await fetch(`${API_BASE}/invoices`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(invoice)
+        });
+        return res.json();
+    },
     async getCompanyInfo() {
-        const info = await this.getById('company_info', 1);
-        return info || {};
-    }
-
+        const res = await fetch(`${API_BASE}/company`);
+        return res.json();
+    },
     async updateCompanyInfo(info) {
-        info.id = 1;
-        return this.update('company_info', info);
+        const res = await fetch(`${API_BASE}/company`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(info)
+        });
+        return res.json();
     }
-}
+};
 
 class InvoiceApp {
-    constructor() {
-        this.db = new DatabaseManager();
-    }
-
     async init() {
         try {
-            await this.db.init();
             await this.loadProducts();
             this.setupEventListeners();
             this.updateTotals();
             this.initTabs();
+
+            // Load customers if on invoice page
+            if (document.getElementById('customerSelect')) {
+                await this.loadCustomersAndPopulate();
+            }
 
             // Load manager data if on manager page
             if (document.getElementById('managerTabContent')) {
@@ -225,7 +91,7 @@ class InvoiceApp {
     // Async data loading with error handling
     async loadProducts() {
         try {
-            const products = await this.db.getProducts();
+            const products = await api.getProducts();
             this.populateProductSelects(products);
         } catch (error) {
             console.error('Error loading products:', error);
@@ -233,13 +99,22 @@ class InvoiceApp {
         }
     }
 
+    async loadCustomersAndPopulate() {
+        try {
+            const customers = await api.getCustomers();
+            this.updateCustomerSelect(customers);
+        } catch (error) {
+            console.error('Error loading customers:', error);
+            this.showNotification('Failed to load customers', 'error');
+        }
+    }
+
     async loadCustomerDetails(customerId) {
         if (!customerId) return;
-
         try {
             this.showLoading('customerDetails');
-            const customer = await this.db.getCustomerById(Number.parseInt(customerId));
-
+            const customers = await api.getCustomers();
+            const customer = customers.find(c => c.id == customerId);
             this.updateCustomerFields(customer);
         } catch (error) {
             console.error('Error loading customer details:', error);
@@ -251,7 +126,7 @@ class InvoiceApp {
 
     async loadCustomers() {
         try {
-            return await this.db.getCustomers();
+            return await api.getCustomers();
         } catch (error) {
             console.error('Error loading customers:', error);
             throw error;
@@ -261,11 +136,10 @@ class InvoiceApp {
     async loadManagerData() {
         try {
             const [products, customers, companyInfo] = await Promise.all([
-                this.db.getProducts(),
-                this.db.getCustomers(),
-                this.db.getCompanyInfo()
+                api.getProducts(),
+                api.getCustomers(),
+                api.getCompanyInfo()
             ]);
-
             this.populateProductsTable(products);
             this.populateCustomersTable(customers);
             this.populateCompanyForm(companyInfo);
@@ -332,7 +206,6 @@ class InvoiceApp {
 
     async handleCompanyFormSubmit(event) {
         event.preventDefault();
-
         const formData = new FormData(event.target);
         const companyData = {
             name: formData.get('name'),
@@ -344,10 +217,9 @@ class InvoiceApp {
             account_number: formData.get('account_number'),
             ifsc_code: formData.get('ifsc_code')
         };
-
         try {
             this.showLoading('saveCompany');
-            await this.db.updateCompanyInfo(companyData);
+            await api.updateCompanyInfo(companyData);
             this.showNotification('Company information saved successfully!', 'success');
         } catch (error) {
             console.error('Error saving company info:', error);
@@ -359,7 +231,6 @@ class InvoiceApp {
 
     async handleInvoiceSubmit(event) {
         event.preventDefault();
-
         try {
             const formData = new FormData(event.target);
             const invoiceData = {
@@ -372,18 +243,15 @@ class InvoiceApp {
                 discount: Number.parseFloat(formData.get('discount') || 0),
                 total: 0
             };
-
             // Collect invoice items
             const rows = document.querySelectorAll('.product-row');
             for (const row of rows) {
                 const productId = row.querySelector('.product-select')?.value;
                 const quantity = Number.parseFloat(row.querySelector('.quantity')?.value || 0);
                 const price = Number.parseFloat(row.querySelector('.unit-price')?.value || 0);
-
                 if (productId && quantity > 0) {
-                    const products = await this.db.getProducts();
+                    const products = await api.getProducts();
                     const product = products.find(p => p.id == productId);
-
                     invoiceData.items.push({
                         product_id: Number.parseInt(productId),
                         product_name: product?.name || '',
@@ -391,23 +259,17 @@ class InvoiceApp {
                         unit_price: price,
                         total: quantity * price
                     });
-
                     invoiceData.subtotal += quantity * price;
                 }
             }
-
             // Calculate totals
             const taxAmount = invoiceData.subtotal * (invoiceData.tax_rate / 100);
             invoiceData.total = invoiceData.subtotal + taxAmount - invoiceData.discount;
-
-            const result = await this.saveInvoice(invoiceData);
-
-            this.showNotification(`Invoice ${result.invoice_number} saved successfully!`, 'success');
-
+            await api.addInvoice(invoiceData);
+            this.showNotification(`Invoice saved successfully!`, 'success');
             // Reset form
             event.target.reset();
             this.updateTotals();
-
             // Clear dynamic rows except first
             const tbody = document.getElementById('invoiceBody');
             if (tbody) {
@@ -415,7 +277,6 @@ class InvoiceApp {
                     tbody.lastChild.remove();
                 }
             }
-
         } catch (error) {
             console.error('Error submitting invoice:', error);
             this.showNotification('Failed to save invoice', 'error');
@@ -583,7 +444,7 @@ class InvoiceApp {
     async deleteProduct(productId) {
         if (confirm('Are you sure you want to delete this product?')) {
             try {
-                await this.db.delete('products', Number.parseInt(productId));
+                await api.deleteProduct(productId);
                 await this.loadManagerData();
                 this.showNotification('Product deleted successfully!', 'success');
             } catch (error) {
@@ -601,7 +462,7 @@ class InvoiceApp {
     async deleteCustomer(customerId) {
         if (confirm('Are you sure you want to delete this customer?')) {
             try {
-                await this.db.delete('customers', Number.parseInt(customerId));
+                await api.deleteCustomer(customerId);
                 await this.loadManagerData();
                 this.showNotification('Customer deleted successfully!', 'success');
             } catch (error) {
@@ -689,7 +550,6 @@ class InvoiceApp {
             this.showNotification('Customer name is required', 'error');
             return;
         }
-
         const customerData = {
             name,
             email: document.getElementById('newCustomerEmail')?.value || '',
@@ -697,9 +557,8 @@ class InvoiceApp {
             phone: document.getElementById('newCustomerPhone')?.value || '',
             gst_number: document.getElementById('newCustomerGST')?.value || ''
         };
-
         try {
-            const result = await this.saveCustomer(customerData);
+            const result = await api.addCustomer(customerData);
             const customers = await this.loadCustomers();
             await this.updateCustomerSelect(customers, result.id);
             this.toggleCustomerForm(false);
@@ -975,5 +834,6 @@ document.addEventListener('click', function(e) {
     }
 });
 
-
-// /Applications/XAMPP/xamppfiles/htdocs/SalesInvoiceGenerator
+// Initialize the app
+const app = new InvoiceApp();
+app.init();
